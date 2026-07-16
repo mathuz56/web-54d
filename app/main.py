@@ -131,51 +131,6 @@ async def get_on_demand(request: Request):
         _set_cookie(resp, sess["_new_cookie"])
     return resp
 
-@app.get("/api/_od_debug")
-async def od_debug(request: Request):
-    # TEMPORAL: diagnostica por que una coleccion de paga vuelve vacia para un member.
-    # Usa el idToken de la SESION del propio member (no credenciales). Quitar tras diagnosticar.
-    import httpx
-    sess, uid = await _session_idtoken(request)
-    if not sess or not uid:
-        return JSONResponse({"error": "no autenticado"}, status_code=401)
-    token = sess["idToken"]
-    COLL = "79cd9b33-f6b7-45e2-83f4-0cf08adbf78f"  # 54D ON DEMAND WORKOUTS
-    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": config.UA}) as c:
-        user_state, plan_id = await content.member_explore_ctx(c, uid, token)
-        variants = {
-            "base": {"workouts": "true", "custom": "true"},
-            "user_state": {"workouts": "true", "custom": "true", "user_state": user_state},
-            "plan_id": {"workouts": "true", "custom": "true", "plan_id": plan_id},
-            "both": {"workouts": "true", "custom": "true", "user_state": user_state, "plan_id": plan_id},
-            "masters": {"workouts": "true", "custom": "true", "masters": "true", "user_state": user_state, "plan_id": plan_id},
-        }
-        out = {}
-        for name, params in variants.items():
-            try:
-                r = await c.get(f"{config.BFE}/explore/{config.CID}/workout/collection/{COLL}",
-                                params=params, headers={"fb-token": token, "fb-project": config.FB_PROJECT})
-                d = (r.json() or {}).get("data", {}) or {}
-                items = d.get("items") or []
-                out[name] = {"status": r.status_code, "items": len(items) if isinstance(items, list) else "?",
-                             "free": d.get("free")}
-            except Exception as e:
-                out[name] = {"error": type(e).__name__}
-        # feed de pagina: aparece la seccion 54D ON DEMAND para este member?
-        page_sections = []
-        try:
-            pr = await c.get(f"{config.BFE}/explore/{config.CID}/page/workout",
-                             params={"workouts": "true", "custom": "true", "user_state": user_state, "plan_id": plan_id},
-                             headers={"fb-token": token, "fb-project": config.FB_PROJECT})
-            for s in (pr.json() or {}).get("page_data", []) or []:
-                page_sections.append({"id": s.get("id"), "title": s.get("title"),
-                                      "items": len(s.get("items") or []), "free": s.get("free")})
-        except Exception as e:
-            page_sections = [{"error": type(e).__name__}]
-    return JSONResponse({"uid": uid, "has_user_state": bool(user_state),
-                         "user_state_len": len(user_state), "plan_id": plan_id,
-                         "collection_probes": out, "page_sections": page_sections})
-
 @app.get("/api/playlist")
 async def playlist(request: Request, vid: str = ""):
     sess, uid = await _session_idtoken(request)
