@@ -66,15 +66,34 @@ async def _fetch_workout(c, wid, token):
 _SLOT_RANK = {"primary": 0, "a": 0, "secondary": 1, "b": 1}
 
 
-async def _bfe_collection(c, coll_id: str, id_token: str):
+async def member_explore_ctx(c, uid: str, id_token: str):
+    """Contexto que bfe usa para GATEAR el explore: `user_state` = purchasesJWT (JWT firmado
+    con los packs que posee el member) y `plan_id` (del aplan). Sin estos, bfe trata al member
+    como si no tuviera packs -> las colecciones de paga vuelven vacias aunque este suscrito."""
+    try:
+        f = (await _fs_get(c, f"user_profiles/{config.CID}:{uid}", id_token)).get("fields", {})
+    except Exception:
+        return "", ""
+    user_state = (f.get("purchasesJWT") or {}).get("stringValue", "") or ""
+    aplan = (f.get("aplan") or {}).get("stringValue", "") or ""
+    plan_id = aplan.split(":")[-1] if aplan else ""
+    return user_state, plan_id
+
+
+async def _bfe_collection(c, coll_id: str, id_token: str, user_state: str = "", plan_id: str = ""):
     """Lee una coleccion explore de FitBudd via bfe. Devuelve {title, free, items[]} o None.
-    bfe expande y GATEA por acceso: no-suscriptor -> items=[] en colecciones de paga."""
+    bfe expande y GATEA por acceso: sin user_state/plan_id validos -> items=[] en las de paga."""
     # Todo el cuerpo va dentro del try: bfe es un API de terceros; una forma inesperada
     # (data=list, items no iterable, etc.) NO debe tumbar el endpoint entero -> degrada
     # esta coleccion a None y build_on_demand la salta (if not col: continue).
     try:
+        params = {"workouts": "true", "custom": "true"}
+        if user_state:
+            params["user_state"] = user_state
+        if plan_id:
+            params["plan_id"] = plan_id
         r = await c.get(f"{config.BFE}/explore/{config.CID}/workout/collection/{coll_id}",
-                        params={"workouts": "true", "custom": "true"},
+                        params=params,
                         headers={"fb-token": id_token, "fb-project": config.FB_PROJECT})
         r.raise_for_status()
         d = (r.json() or {}).get("data", {}) or {}
@@ -87,11 +106,12 @@ async def _bfe_collection(c, coll_id: str, id_token: str):
         return None
 
 
-async def build_on_demand(id_token: str) -> dict:
+async def build_on_demand(id_token: str, uid: str) -> dict:
     """Videos on-demand: colecciones explore de FitBudd, gateadas por suscripcion 54D ON.
     Independiente de aplan/programa principal — cualquier suscriptor los ve."""
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": config.UA}) as c:
-        cols = await asyncio.gather(*[_bfe_collection(c, cid, id_token)
+        user_state, plan_id = await member_explore_ctx(c, uid, id_token)
+        cols = await asyncio.gather(*[_bfe_collection(c, cid, id_token, user_state, plan_id)
                                       for cid in config.ON_DEMAND_COLLECTIONS])
 
         # ids de workout unicos -> resolver URL de video a nivel workout (concurrente, acotado)

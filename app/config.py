@@ -15,7 +15,6 @@ UA = "Mozilla/5.0 (54D-WebPortal)"
 ON_DEMAND_COLLECTIONS = (
     "79cd9b33-f6b7-45e2-83f4-0cf08adbf78f",  # 54D ON DEMAND WORKOUTS (paga)
     "d080ba6e-0087-4fa0-b525-6db561c66373",  # Game Days: The Classics
-    "9559a085-f913-461f-90c0-535709ae3128",  # Empieza tu transformacion - 7 dias gratis (free)
 )
 # Destino del CTA "Suscribete a 54D ON" (puente de checkout del manager, sub mensual con trial).
 SUBSCRIBE_URL = os.environ.get("SUBSCRIBE_URL", "https://manager.54d.com/r/checkout?prod=54don-mensual")
