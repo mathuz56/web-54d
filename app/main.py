@@ -120,6 +120,17 @@ async def get_content(request: Request):
         _set_cookie(resp, sess["_new_cookie"])
     return resp
 
+@app.get("/api/on-demand")
+async def get_on_demand(request: Request):
+    sess, uid = await _session_idtoken(request)
+    if not sess or not uid:
+        return JSONResponse({"error": "no autenticado"}, status_code=401)
+    data = await content.build_on_demand(sess["idToken"])
+    resp = JSONResponse(data)
+    if sess.get("_new_cookie"):
+        _set_cookie(resp, sess["_new_cookie"])
+    return resp
+
 @app.get("/api/playlist")
 async def playlist(request: Request, vid: str = ""):
     sess, uid = await _session_idtoken(request)

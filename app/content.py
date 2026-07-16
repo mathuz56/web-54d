@@ -65,6 +65,73 @@ async def _fetch_workout(c, wid, token):
 # rank de slot para ordenar programas (primary antes que secondary)
 _SLOT_RANK = {"primary": 0, "a": 0, "secondary": 1, "b": 1}
 
+
+async def _bfe_collection(c, coll_id: str, id_token: str):
+    """Lee una coleccion explore de FitBudd via bfe. Devuelve {title, free, items[]} o None.
+    bfe expande y GATEA por acceso: no-suscriptor -> items=[] en colecciones de paga."""
+    # Todo el cuerpo va dentro del try: bfe es un API de terceros; una forma inesperada
+    # (data=list, items no iterable, etc.) NO debe tumbar el endpoint entero -> degrada
+    # esta coleccion a None y build_on_demand la salta (if not col: continue).
+    try:
+        r = await c.get(f"{config.BFE}/explore/{config.CID}/workout/collection/{coll_id}",
+                        params={"workouts": "true", "custom": "true"},
+                        headers={"fb-token": id_token, "fb-project": config.FB_PROJECT})
+        r.raise_for_status()
+        d = (r.json() or {}).get("data", {}) or {}
+        if not isinstance(d, dict):
+            return None
+        items = [it for it in (d.get("items") or [])
+                 if isinstance(it, dict) and it.get("type") == "workouts" and it.get("id")]
+        return {"title": d.get("title") or "", "free": bool(d.get("free")), "items": items}
+    except Exception:
+        return None
+
+
+async def build_on_demand(id_token: str) -> dict:
+    """Videos on-demand: colecciones explore de FitBudd, gateadas por suscripcion 54D ON.
+    Independiente de aplan/programa principal — cualquier suscriptor los ve."""
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": config.UA}) as c:
+        cols = await asyncio.gather(*[_bfe_collection(c, cid, id_token)
+                                      for cid in config.ON_DEMAND_COLLECTIONS])
+
+        # ids de workout unicos -> resolver URL de video a nivel workout (concurrente, acotado)
+        wanted = {}
+        for col in cols:
+            if col:
+                for it in col["items"]:
+                    wanted.setdefault(it["id"], it)
+        sem = asyncio.Semaphore(12)
+        async def _one(wid):
+            async with sem:
+                return wid, await _fetch_workout(c, wid, id_token)
+        cache = {}
+        if wanted:
+            for wid, wk in await asyncio.gather(*[_one(w) for w in wanted]):
+                if wk:
+                    cache[wid] = wk
+
+        collections, locked = [], False
+        for cid, col in zip(config.ON_DEMAND_COLLECTIONS, cols):
+            if not col:
+                continue
+            vids = []
+            for it in col["items"]:
+                wk = cache.get(it["id"])
+                if not wk:
+                    continue
+                vids.append({**wk,
+                             "thumb": wk.get("thumb") or it.get("thumbnail"),
+                             "duration": (wk.get("detail") or {}).get("duration") or it.get("duration"),
+                             "_collection": col["title"]})
+            if vids:
+                collections.append({"id": cid, "title": col["title"],
+                                    "free": col["free"], "videos": vids})
+            elif not col["free"]:
+                locked = True  # coleccion de paga sin items => member sin acceso 54D ON
+
+        return {"collections": collections, "subscribe_cta": locked,
+                "subscribe_url": config.SUBSCRIBE_URL}
+
 async def build_content(id_token: str, uid: str) -> dict:
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": config.UA}) as c:
         prof = (await _fs_get(c, f"user_profiles/{config.CID}:{uid}", id_token)).get("fields", {})

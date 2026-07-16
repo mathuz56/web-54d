@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 54D portal web demo · v0.10 · público-ready (proxy allowlist anti-SSRF + rate-limit login/reset + sin email prellenado) + logout revoca server-side -->
+<!-- 54D portal web demo · v0.11 · On Demand (colecciones explore de FitBudd, gateadas por suscripción 54D ON + CTA) · v0.10 público-ready (proxy allowlist anti-SSRF + rate-limit login/reset) + logout revoca server-side -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -338,10 +338,12 @@
   <div class="tabs">
     <button class="tab active" id="tab-hoy" onclick="showTab('hoy')">Hoy</button>
     <button class="tab" id="tab-prog" onclick="showTab('prog')">Programas</button>
+    <button class="tab" id="tab-od" onclick="showTab('od')">On Demand</button>
     <button class="tab" id="tab-cal" onclick="showTab('cal')">Calendario</button>
   </div>
   <div id="view-hoy"></div>
   <div id="view-prog" style="display:none"><div class="loading">Cargando…</div></div>
+  <div id="view-od" style="display:none"><div class="loading">Cargando…</div></div>
   <div id="view-cal" style="display:none"></div>
 </div></div>
 
@@ -365,7 +367,9 @@ const MONL = {
 };
 const WDL = { es:['L','M','X','J','V','S','D'], en:['M','T','W','T','F','S','S'], pt:['S','T','Q','Q','S','S','D'] };
 const I18N = {
-  es:{ logout:'Salir', tab_hoy:'Hoy', tab_prog:'Programas', tab_cal:'Calendario', hello:'Hola', helloBang:'¡Hola,',
+  es:{ logout:'Salir', tab_hoy:'Hoy', tab_prog:'Programas', tab_cal:'Calendario', tab_od:'On Demand', hello:'Hola', helloBang:'¡Hola,',
+    free:'Gratis', od_loading:'Cargando videos on demand…', od_empty:'No hay videos on demand disponibles.',
+    od_locked_title:'Desbloquea los videos On Demand', od_locked_desc:'Con tu suscripción 54D ON accedes a toda la biblioteca on demand: HIIT, Full Body, Glúteos, Boxing, Pilates, Meditación y más.', od_subscribe:'Suscríbete a 54D ON',
     member:'miembro', programs:'programas', videos:'videos', video1:'video', completed:'completados',
     todayWorkout:'Tu entrenamiento de hoy:', chooseBelow:'— elige abajo.', restToday:'Hoy es día de descanso — puedes explorar tu calendario.',
     youHave:'Tienes', workoutsThisDay:'entrenamientos este día', chooseWhich:'elige cuál ver', tapToSee:'Toca para ver:',
@@ -377,7 +381,9 @@ const I18N = {
     forgot:'¿Olvidaste tu contraseña?', loginFail:'No se pudo iniciar sesión', resetLabel:'Establecer contraseña',
     resetDesc:'Te enviamos un correo para crear/restablecer tu contraseña de 54D.', resetEmailPh:'Tu correo',
     resetBtn:'Enviar correo', sending:'Enviando…', resetBack:'← Volver a entrar', resetSent:'Correo enviado. Revisa tu bandeja para crear tu contraseña.' },
-  en:{ logout:'Log out', tab_hoy:'Today', tab_prog:'Programs', tab_cal:'Calendar', hello:'Hi', helloBang:'Hi,',
+  en:{ logout:'Log out', tab_hoy:'Today', tab_prog:'Programs', tab_cal:'Calendar', tab_od:'On Demand', hello:'Hi', helloBang:'Hi,',
+    free:'Free', od_loading:'Loading on demand videos…', od_empty:'No on demand videos available.',
+    od_locked_title:'Unlock On Demand videos', od_locked_desc:'Your 54D ON subscription unlocks the full on demand library: HIIT, Full Body, Glutes, Boxing, Pilates, Meditation and more.', od_subscribe:'Subscribe to 54D ON',
     member:'member', programs:'programs', videos:'videos', video1:'video', completed:'completed',
     todayWorkout:"Today's workout:", chooseBelow:'— choose below.', restToday:'Today is a rest day — you can explore your calendar.',
     youHave:'You have', workoutsThisDay:'workouts this day', chooseWhich:'choose which to watch', tapToSee:'Tap to watch:',
@@ -389,7 +395,9 @@ const I18N = {
     forgot:'Forgot your password?', loginFail:'Could not sign in', resetLabel:'Set password',
     resetDesc:'We sent you an email to create/reset your 54D password.', resetEmailPh:'Your email',
     resetBtn:'Send email', sending:'Sending…', resetBack:'← Back to login', resetSent:'Email sent. Check your inbox to create your password.' },
-  pt:{ logout:'Sair', tab_hoy:'Hoje', tab_prog:'Programas', tab_cal:'Calendário', hello:'Olá', helloBang:'Olá,',
+  pt:{ logout:'Sair', tab_hoy:'Hoje', tab_prog:'Programas', tab_cal:'Calendário', tab_od:'On Demand', hello:'Olá', helloBang:'Olá,',
+    free:'Grátis', od_loading:'Carregando vídeos on demand…', od_empty:'Nenhum vídeo on demand disponível.',
+    od_locked_title:'Desbloqueie os vídeos On Demand', od_locked_desc:'Sua assinatura 54D ON libera toda a biblioteca on demand: HIIT, Full Body, Glúteos, Boxing, Pilates, Meditação e mais.', od_subscribe:'Assine o 54D ON',
     member:'membro', programs:'programas', videos:'vídeos', video1:'vídeo', completed:'concluídos',
     todayWorkout:'Seu treino de hoje:', chooseBelow:'— escolha abaixo.', restToday:'Hoje é dia de descanso — você pode explorar seu calendário.',
     youHave:'Você tem', workoutsThisDay:'treinos neste dia', chooseWhich:'escolha qual ver', tapToSee:'Toque para ver:',
@@ -454,6 +462,7 @@ function applyStaticLabels(){
   setPh('email','emailPh'); setPh('password','passPh'); setPh('resetEmail','resetEmailPh');
   $('logoutBtn').textContent=t('logout');
   $('tab-hoy').textContent=t('tab_hoy'); $('tab-prog').textContent=t('tab_prog'); $('tab-cal').textContent=t('tab_cal');
+  { const od=$('tab-od'); if(od) od.textContent=t('tab_od'); }
   $('wpre').textContent=t('helloBang');
   const cb=document.querySelector('.closebtn'); if(cb) cb.title=t('close');
   if(CURRENT){ const db=$('doneBtn'); db.textContent=DONE.has(CURRENT.id)?t('done'):t('markDone'); }
@@ -467,7 +476,8 @@ function setLang(l){
   $('lang').value=l; document.documentElement.lang=l;
   applyStaticLabels();
   if(DATA){ $('hello').textContent=t('hello')+", "+(DATA.name||t('member'));
-    updateCount(); updateWelcomeSub(); renderHoy(); renderPrograms(); renderCalendar(); }
+    updateCount(); updateWelcomeSub(); renderHoy(); renderPrograms(); renderCalendar();
+    if(OD_LOADED) renderOnDemand(); }
 }
 function enterApp(){ $('login').style.display="none"; $('resetbox').style.display="none"; $('app').style.display="block";
   $('lang').value=LANG; document.documentElement.lang=LANG; applyStaticLabels(); startRefreshTimer(); loadContent(); }
@@ -595,8 +605,56 @@ function renderMonth(y,m){
   return `<div class="cal-month"><h3>${MONFULL[m]} ${y}</h3><div class="cal-grid">${cells}</div></div>`;
 }
 
-function showTab(tab){ ['hoy','prog','cal'].forEach(x=>{ $('tab-'+x).classList.toggle('active',x===tab); $('view-'+x).style.display=x===tab?'block':'none'; }); if(tab==='prog') updateProgArrows(); }
-window.addEventListener('resize', ()=>{ if($('view-prog')&&$('view-prog').style.display!=='none') updateProgArrows(); });
+function showTab(tab){ ['hoy','prog','cal','od'].forEach(x=>{ const b=$('tab-'+x), v=$('view-'+x); if(b) b.classList.toggle('active',x===tab); if(v) v.style.display=x===tab?'block':'none'; }); if(tab==='prog') updateProgArrows(); if(tab==='od'){ loadOnDemand(); } }
+window.addEventListener('resize', ()=>{ if($('view-prog')&&$('view-prog').style.display!=='none') updateProgArrows(); if($('view-od')&&$('view-od').style.display!=='none') updateODArrows(); });
+
+// ---------- On Demand (colecciones explore de FitBudd, lazy-load al abrir la pestaña) ----------
+let OD=null, OD_LOADED=false;
+function fmtDur(s){ s=Math.floor(s||0); if(!s||s>5400) return ''; return s>=120? Math.round(s/60)+' min' : s+' s'; }
+function cardOD(vd){
+  const i=FLAT.length; FLAT.push(vd);
+  const dur=fmtDur(vd.duration); const sub=dur?`<div class="wd">${dur}</div>`:'';
+  return `<div class="card" data-i="${i}" onclick="play(${i})">${thumbImg(vd,true)}${DONE.has(vd.id)?'<span class="ok">✓</span>':''}
+    <div class="meta"><div class="t">${esc(vd.title)}</div>${sub}</div></div>`;
+}
+async function loadOnDemand(force){
+  if(OD_LOADED && !force){ return; }
+  const v=$('view-od'); if(!OD) v.innerHTML='<div class="loading">'+t('od_loading')+'</div>';
+  try{
+    const r=await apiFetch('/api/on-demand'); const d=await r.json();
+    if(!r.ok) throw new Error(d.error||'error');
+    OD=d; OD_LOADED=true; renderOnDemand();
+  }catch(e){ v.innerHTML='<div class="loading">'+esc(e.message)+'</div>'; }
+}
+function renderOnDemand(){
+  const v=$('view-od'); if(!OD){ return; }
+  let html='';
+  if(OD.subscribe_cta){
+    const url=esc(OD.subscribe_url||'#');
+    html+=`<div class="prog" style="text-align:center">
+      <h2 style="margin:0 0 8px">${t('od_locked_title')}</h2>
+      <p class="muted" style="margin:0 auto 16px;max-width:520px">${t('od_locked_desc')}</p>
+      <a class="btn" href="${url}" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">${t('od_subscribe')}</a></div>`;
+  }
+  (OD.collections||[]).forEach(col=>{
+    const pill=col.free?` <span class="pill">${t('free')}</span>`:'';
+    html+=`<div class="prog"><h2>${esc(col.title)}${pill}</h2>
+      <div class="muted">${col.videos.length} ${t('videos')}</div>
+      <div class="scrollwrap">
+        <button class="scrollarrow left" onclick="scrollRow(this,-1)">‹</button>
+        <div class="scroller">${col.videos.map(cardOD).join('')}</div>
+        <button class="scrollarrow right" onclick="scrollRow(this,1)">›</button>
+      </div></div>`;
+  });
+  if(!html) html='<div class="loading">'+t('od_empty')+'</div>';
+  v.innerHTML=html; updateODArrows();
+}
+function updateODArrows(){
+  document.querySelectorAll('#view-od .scrollwrap').forEach(w=>{
+    const sc=w.querySelector('.scroller'); const over=sc && sc.scrollWidth>sc.clientWidth+4;
+    w.querySelectorAll('.scrollarrow').forEach(a=>a.style.display=over?'flex':'none');
+  });
+}
 
 // ---------- reproductor OTT (v0.5: controles propios superpuestos, marca 54D) ----------
 let LOOPA=null, LOOPB=null, CUR_I=null, CUR_J=0, CURURL='', UIHIDE=null, DRAG=false;
@@ -811,7 +869,7 @@ function logout(){
   try{ localStorage.removeItem('done54');
     Object.keys(localStorage).filter(k=>k.indexOf('pos:')===0).forEach(k=>localStorage.removeItem(k)); }catch(e){}
   if(REFRESH_TIMER){ clearInterval(REFRESH_TIMER); REFRESH_TIMER=null; }
-  session=null; DATA=null; FLAT=[]; DONE=new Set();
+  session=null; DATA=null; FLAT=[]; DONE=new Set(); OD=null; OD_LOADED=false;
   if(HLS){HLS.destroy();HLS=null;}
   const v=$('v'); if(v){ try{ v.pause(); v.removeAttribute('src'); v.load(); }catch(e){} }
   $('app').style.display="none"; $('resetbox').style.display="none"; $('login').style.display="block";
