@@ -179,7 +179,26 @@ async def build_content(id_token: str, uid: str) -> dict:
                 sdata = uv(sched.get("data", {"nullValue": None})) or {}
             except Exception:
                 sdata = {}
-            progs.append((sid, title, slot, walk_calendar(sdata)))
+            items = walk_calendar(sdata)
+            progs.append((sid, title, slot, items))
+            # A repeated self-assignment can exist only in wom2. Project its
+            # template into the response; never write back to the member plan.
+            for segment in entries[1:] if isinstance(entries, list) else ():
+                if not isinstance(segment, dict) or segment.get('self') is not True or segment.get('o') != 0:
+                    continue
+                start, duration = segment.get('s'), segment.get('d')
+                if type(start) is not int or type(duration) is not int or start < 0 or duration <= 0:
+                    continue
+                for week, days in sdata.items():
+                    for day, cell in days.items():
+                        if not (week.startswith('w') and week[1:].isdigit() and int(week[1:]) > 0 and day in {f'd{i}' for i in range(1, 8)}):
+                            continue
+                        index = (int(week[1:]) - 1) * 7 + int(day[1:]) - 1
+                        if index >= duration or not isinstance(cell, dict) or not cell.get('wo'):
+                            continue
+                        w, d = divmod(start + index, 7)
+                        # Explicit calendar entries (including rest) win.
+                        cal_data.setdefault(f'w{w+1}', {}).setdefault(f'd{d+1}', cell)
         progs.sort(key=lambda p: _SLOT_RANK.get(p[2], 2))
 
         # workout ids: calendario + todos los programas
