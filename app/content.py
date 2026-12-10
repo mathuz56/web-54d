@@ -159,7 +159,9 @@ async def build_content(id_token: str, uid: str) -> dict:
         prof = (await _fs_get(c, f"user_profiles/{config.CID}:{uid}", id_token)).get("fields", {})
         aplan = prof.get("aplan", {}).get("stringValue")
         name = (prof.get("displayName", {}).get("stringValue")
-                or prof.get("name", {}).get("stringValue") or _name_from_token(id_token))
+                or prof.get("name", {}).get("stringValue")
+                or prof.get("profile", {}).get("mapValue", {}).get("fields", {}).get("name", {}).get("stringValue")
+                or _name_from_token(id_token))
         if not aplan:
             return {"name": name, "startDate": None, "planId": None, "programs": [], "calendar": []}
 
