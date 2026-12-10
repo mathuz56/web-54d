@@ -1,5 +1,7 @@
 # app/content.py
-import asyncio, base64, json, httpx
+import asyncio, base64, json, httpx, logging
+
+log = logging.getLogger(__name__)
 from . import config
 
 def uv(v: dict):
@@ -170,12 +172,44 @@ async def build_content(id_token: str, uid: str) -> dict:
 
         # cada programa (schedule) -> items (workoutId, week, day)
         progs = []
-        for sid, entries in wom2.items():
+        native = uv(plan.get('wom', {'nullValue': None})) or {}
+        refs = uv(plan.get('weeks', {'nullValue': None})) or []
+        async def read_week(ref):
+            if not isinstance(ref, str) or not ref or '/' in ref or ref in ('.', '..'):
+                raise ValueError('Invalid plan week reference')
+            try:
+                doc = await _fs_get(c, f'plans/{aplan}/weeks/{ref}', id_token)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 404:
+                    raise
+                return {}  # unused future week
+            return uv({'mapValue': doc})
+
+        for i in range(0, len(refs), 8):
+            for week in await asyncio.gather(*(read_week(ref) for ref in refs[i:i+8])):
+                offset = week.get('offset')
+                if type(offset) is not int or offset < 0 or offset % 7:
+                    continue
+                days = cal_data.setdefault(f'w{offset//7+1}', {})
+                for day, cell in (week.get('data') or {}).items():
+                    if day not in {f'd{n}' for n in range(1,8)} or not isinstance(cell, dict):
+                        continue
+                    # Preserve explicit inline edits/rest. Fill missing workout cells only.
+                    if 'wo' in (days.get(day) or {}):
+                        continue
+                    primary = cell.get('wa') if cell.get('wa') is not None else cell.get('wprimary')
+                    secondary = cell.get('wb') if cell.get('wb') is not None else cell.get('wsecondary')
+                    ids = [wid for slot in (primary, secondary) if isinstance(slot, list)
+                           for wid in slot if isinstance(wid,str) and wid]
+                    if ids:
+                        days[day] = {'wo': list(dict.fromkeys(ids))}
+        for sid, entries in {**native, **wom2}.items():
             e = entries[0] if isinstance(entries, list) and entries else (entries if isinstance(entries, dict) else {})
             title = e.get("title", sid)
             slot = e.get("slot", "")
             try:
                 sched = (await _fs_get(c, f"companies/{config.CID}/schedules/{sid}", id_token)).get("fields", {})
+                title = e.get("title") or uv(sched.get("title", {"stringValue": sid}))
                 sdata = uv(sched.get("data", {"nullValue": None})) or {}
             except Exception:
                 sdata = {}
@@ -228,6 +262,8 @@ async def build_content(id_token: str, uid: str) -> dict:
                 wk = cache.get(wid)
                 if wk:
                     vids.append({**wk, "week": w, "day": d})
+            if not vids:
+                log.warning("Assigned schedule has no readable videos: %s", sid)
             if vids:
                 programs.append({"title": title, "slot": slot, "count": len(vids), "videos": vids})
 
